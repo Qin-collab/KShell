@@ -247,7 +247,7 @@ cat bigfile.txt | more
 
 ### 环境变量管理
 ```bash
-# 设置 PATH
+# 设置 PATH（立即生效，系统命令解析会自动刷新）
 set PATH=/usr/bin:/bin:/usr/local/bin
 
 # 查看单个变量
@@ -255,6 +255,38 @@ set PATH
 
 # 导出变量
 export MY_VAR=value
+```
+
+### 9. 系统命令与插件
+
+```bash
+# 直接执行系统 PATH 中的命令（如 git / python / docker）
+git --version
+python --version
+
+# 显式路径与 Windows 带扩展名命令
+./script.sh
+C:\Tools\mytool.exe
+python.exe -V
+
+# 强制调用系统版本（绕过同名内置命令）
+command ls -l
+
+# 管理 PATH（添加目录会校验存在并立即生效）
+path
+path -s git
+path -a ./bin
+path -r ./bin
+path -F
+
+# 插件系统
+plugin list                    # 查看全部插件
+plugin new myplugin            # 生成插件骨架
+plugin reload myplugin         # 热重载（含辅助模块）
+plugin config myplugin greeting=你好
+plugin doctor                  # 诊断目录、加载错误与冲突
+plugin reset myplugin          # 恢复插件默认配置
+plugin help                    # 查看全部子命令
 ```
 
 ### 项目初始化
@@ -332,8 +364,6 @@ config set theme dark
 
 设置保存在 `kshell_config.json` 文件中，重启后依然生效。
 
-设置保存在 `kshell_config.json` 文件中，重启后依然生效。
-
 ### 命令别名
 ```bash
 # 常用别名
@@ -361,8 +391,11 @@ rm *.bak
 command not found: xxx
 ```
 - 检查命令拼写
-- 确认命令在系统 PATH 中
-- 使用绝对路径
+- 用 `which xxx` 或 `path -s xxx` 确认命令是否在 PATH 中
+- 用 `path` 查看当前 PATH 目录，`path -a <目录>` 添加
+- 可直接使用绝对路径或相对路径（如 `./script.sh`、`C:\Tools\tool.exe`）
+- Windows 下带扩展名（`python.exe`）也可直接输入
+- 同名被内置命令接管时，用 `command xxx` 强制调用系统版本
 
 ### 权限被拒绝
 ```
@@ -383,8 +416,10 @@ No such file or directory
 
 - 阅读 `README.md` 了解完整功能
 - 查看 `example.ksh` 学习脚本编写
-- 运行 `test.py` 了解测试方法
+- 运行 `test.py` 与 `test_v22_plugins.py` 了解测试方法
 - 阅读 `STRUCTURE.md` 了解架构设计
+- 阅读 `PLUGIN_DEV.md` 开发自己的插件
+- 查看 `RELEASE_2.2.0.md` 了解 2.2 版本变更
 
 ## 提示
 

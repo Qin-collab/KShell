@@ -614,7 +614,7 @@
     $('#reg-name').value = entry ? (entry.name || '') : '';
     $('#reg-version').value = entry ? (entry.version || '') : '1.0.0';
     $('#reg-author').value = entry ? (entry.author || '') : '';
-    $('#reg-kshell').value = entry ? (entry.kshell || '') : '>=2.1.0';
+    $('#reg-kshell').value = entry ? (entry.kshell || '') : '>=2.2.0';
     $('#reg-description').value = entry ? (entry.description || '') : '';
     $('#reg-repo').value = entry ? (entry.repo || '') : '';
     $('#reg-commands').value = entry ? (entry.commands || []).join(', ') : '';

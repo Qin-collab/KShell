@@ -9,26 +9,32 @@
   - 获取默认 shell 和用户主目录
   - （命名为 kplatform 以避免与标准库 platform 模块冲突）
 
-- `syscmd.py` - **v2.0** 系统 PATH 命令解析
+- `syscmd.py` - **v2.2** 系统 PATH 命令解析
   - 扫描 PATH 建立命令索引（识别 PATHEXT 扩展名）
-  - 识别 Windows cmd.exe 内部命令（dir/ver/title 等）
+  - PATH 变化时自动重建索引（实时同步 `os.environ`，支持相对路径条目）
+  - 支持显式路径（`./script.sh`、`C:\path\tool.exe`）与带扩展名命令（`python.exe`）
+  - 识别 Windows cmd.exe 内部命令（dir/ver/title 等），经 ComSpec 调用
   - 提供遮蔽报告（哪些系统命令被内置命令优先接管）
 
-- `version.py` - **v2.1** 版本号单一来源
+- `version.py` - **v2.2** 版本号单一来源
   - `VERSION` / `VERSION_SHORT` 常量，避免各处硬编码
   - `check_requirement()` 版本要求表达式校验（供插件系统使用）
 
-- `pluginmgr.py` - **v2.1** 插件系统核心
-  - `PluginManager` —— 插件发现、加载、注册、配置、脚手架
-  - `Plugin` / `PluginCommand` —— 插件与命令描述
-  - `PluginContext` —— 传给插件函数的上下文（ctx）
+- `pluginmgr.py` - **v2.2** 插件系统核心
+  - `PluginManager` —— 插件发现、加载、注册、配置、恢复默认、诊断（`diagnose()`）、脚手架
+  - `Plugin` / `PluginCommand` —— 插件与命令描述（含 `tags` / `warnings` / `overrides` / `local_modules`）
+  - `PluginContext` —— 传给插件函数的上下文（ctx，含环境变量、系统命令查找/执行、警告、重置等 API）
   - `PLUGIN_STDLIB_HINTS` —— 打包时需包含的插件常用标准库清单
+  - 多文件插件：加载期间临时将插件目录加入 `sys.path`，卸载时清理模块
+  - 命令覆盖可还原：卸载/禁用时恢复被覆盖的内置或其他插件命令，别名冲突仅告警
   - 关键设计：源码 `compile()` + `exec()` 加载，绕过 .pyc 缓存以保证热重载准确
 
-- `commands_plugin.py` - **v2.1** `plugin` 命令组
-  - list / info / enable / disable / reload / config / dirs / new / help
+- `commands_plugin.py` - **v2.2** `plugin` 命令组
+  - list / info / enable / disable / reload / config / reset / doctor / dirs / new / help
+  - enable/disable 即时生效（直接 reload/unload，无需手动 reload）
+  - 配置值支持 JSON 数组/对象；list 按显示宽度对齐并提示警告
 
-- `plugins/` - **v2.1** 官方示例插件
+- `plugins/` - **v2.2** 官方示例插件
   - `hello/` 入门示例（配置读取、选项、回调、别名）
   - `pwgen/` 多命令示例（密码/UUID/强度评估，secrets 加密安全随机）
   - `sysinfo/` 结构化输出示例（--json、配置开关、优雅降级）
@@ -46,8 +52,8 @@
 
 - `process.py` - 进程管理模块
   - 使用 subprocess 执行外部命令
-  - 管理环境变量
-  - 查找命令路径
+  - 管理环境变量（直接操作 `os.environ`，PATH 变更自动刷新解析器）
+  - 查找命令路径（支持显式路径、PATHEXT 扩展名、ComSpec 兜底）
   - 运行脚本文件
 
 - `builtin.py` - 内置命令实现
@@ -78,10 +84,11 @@
 
 - `terminal.py` - 终端核心逻辑
   - 主终端循环
-  - 命令执行调度
+  - 命令执行调度（内置/插件 → 系统 PATH）
   - 提示符生成（支持多样式 + 主题颜色）
   - 管道和重定向处理（重定向自动清理 ANSI）
-  - 初始化设置、主题和加载持久化别名
+  - 初始化设置、主题、插件管理器并打印插件告警
+  - 加载持久化别名
 
 ### 启动脚本
 - `kshell.py` - Python 启动脚本
@@ -91,8 +98,14 @@
 ### 测试和示例
 - `test.py` - 核心功能测试套件
 - `test_extra.py` - 扩展命令测试
+- `test_v2_syscmd.py` - 系统 PATH 命令解析测试
+- `test_v21_plugins.py` - v2.1 插件系统测试
+- `test_v22_path.py` - v2.2 PATH / 环境变量修复测试
+- `test_v22_plugins.py` - v2.2 插件增强测试
+- `test_v2_terminal.ksh` / `test_v21_terminal.ksh` - 端到端脚本测试
 - `example.ksh` - 示例脚本
 - `README.md` - 项目文档
+- `PLUGIN_DEV.md` - 插件开发指南
 
 ### 其他
 - `.gitignore` - Git 忽略文件配置
@@ -117,7 +130,10 @@ kshell.py (入口)
         ├── theme.py (颜色主题)
         ├── banner.py (启动画面)
         ├── builtin.py (内置命令)
-        │   └── commands_extra.py (扩展命令)
+        │   ├── commands_extra.py (扩展命令)
+        │   ├── commands_plugin.py (plugin 命令组)
+        │   ├── pluginmgr.py (插件系统)
+        │   └── syscmd.py (系统 PATH 解析)
         └── (builtin depends on) settings.py + theme.py
 ```
 
@@ -362,10 +378,18 @@ self.commands['mycommand'] = self.cmd_mycommand
 - 系统命令测试 (sleep/uname/id/uptime/true/false)
 - 工具命令测试 (seq/base64/md5/sha/yes/man/history)
 
+v2.2 测试脚本：
+- `test_v22_path.py` - 环境变量实时同步、PATH 自动刷新、显式路径、PATHEXT、`path -a/-r`
+- `test_v22_plugins.py` - 即时启停、多文件插件、命令覆盖还原、`plugin doctor/reset` 等
+
 运行测试：
 ```bash
 python test.py
 python test_extra.py
+python test_v2_syscmd.py
+python test_v21_plugins.py
+python test_v22_path.py
+python test_v22_plugins.py
 ```
 
 ## 已知限制
@@ -373,7 +397,7 @@ python test_extra.py
 1. 管道功能为基础实现，复杂场景可能有限制
 2. 后台任务支持有限
 3. 某些高级 shell 特性（如作业控制）未实现
-4. 外部命令执行依赖系统 PATH
+4. 外部命令执行依赖系统 PATH（显式路径与 Windows 带扩展名命令可直接执行）
 5. 设置文件为 JSON 格式，不支持嵌套复杂结构
 
 ## 未来改进方向
@@ -382,7 +406,7 @@ python test_extra.py
 2. 添加命令补全
 3. 支持更多提示符样式（如颜色、图标）
 4. 添加更多内置命令
-5. 支持插件系统
+5. 完善插件生态（远程安装、版本约束、沙箱）
 6. 添加颜色输出支持
 7. 支持配置文件热重载
 

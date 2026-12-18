@@ -1,6 +1,6 @@
 # KShell 插件开发指南
 
-> 适用版本：KShell **2.1.0** 及以上
+> 适用版本：KShell **2.2.0** 及以上
 
 插件让你用 **JSON 配置 + Python 实现** 扩展 KShell，无需修改 KShell 本体。
 
@@ -43,7 +43,8 @@ plugin info myplugin
 ```
 plugins/myplugin/
 ├── plugin.json    元数据、命令声明、默认配置
-└── plugin.py      Python 实现
+├── plugin.py      Python 实现
+└── helper.py      可选：同目录辅助模块，可直接 import
 ```
 
 ---
@@ -56,7 +57,8 @@ plugins/myplugin/
 plugins/
 └── myplugin/
     ├── plugin.json     必需 · 元数据与配置
-    └── plugin.py       必需 · Python 实现
+    ├── plugin.py       必需 · Python 实现
+    └── helper.py       可选 · 同目录辅助模块（可直接 import）
 ```
 
 KShell 按以下顺序搜索插件目录（**先找到的优先**，同名插件不会被后面的覆盖）：
@@ -68,6 +70,7 @@ KShell 按以下顺序搜索插件目录（**先找到的优先**，同名插件
 | 3 | 可执行文件同级 `plugins/` | **推荐放自己的插件** |
 | 4 | `~/.kshell/plugins` | 用户级插件 |
 | 5 | 配置 `plugins.dirs` 中的目录 | 自定义 |
+| 6 | 环境变量 `KSHELL_PLUGIN_PATH` | 临时/CI 指定（按系统分隔符分隔） |
 
 用 `plugin dirs` 查看实际搜索路径。
 
@@ -82,7 +85,8 @@ KShell 按以下顺序搜索插件目录（**先找到的优先**，同名插件
   "author": "你的名字",
   "description": "插件的一句话说明",
   "homepage": "https://github.com/you/myplugin",
-  "kshell": ">=2.1.0",
+  "kshell": ">=2.2.0",
+  "tags": ["工具", "示例"],
   "enabled": true,
   "commands": {
     "myplugin": {
@@ -106,7 +110,8 @@ KShell 按以下顺序搜索插件目录（**先找到的优先**，同名插件
 | `author` | | 作者 |
 | `description` | | 一句话说明，会显示在 `plugin list` |
 | `homepage` | | 主页或仓库地址 |
-| `kshell` | | 要求的 KShell 版本，支持 `>=` `<=` `>` `<` `==` `!=`，也可只写 `2.1.0`（视为最低版本） |
+| `tags` | | 标签数组（或逗号分隔字符串），显示在 `plugin info`，便于社区分类 |
+| `kshell` | | 要求的 KShell 版本，支持 `>=` `<=` `>` `<` `==` `!=`，也可只写 `2.2.0`（视为最低版本） |
 | `enabled` | | 默认是否启用（用户在配置中的设置优先级更高） |
 | `commands` | | 命令声明，见下 |
 | `settings` | | 默认配置项，用户可用 `plugin config` 覆盖 |
@@ -192,7 +197,10 @@ def on_unload(ctx):
 | `ctx.plugin` | 插件对象（含 `manifest` 原始 JSON） |
 | `ctx.get(key, default)` | **读取插件配置**（默认值 + 用户覆盖） |
 | `ctx.set(key, value)` | **写入插件配置**（持久化到配置文件） |
+| `ctx.reset(key=None)` | **清除配置覆盖**（重启 / 恢复默认值，v2.2） |
 | `ctx.config()` | 取全部配置的字典 |
+| `ctx.cwd` | 当前工作目录（字符串，v2.2） |
+| `ctx.process` | 进程管理器（底层对象，v2.2） |
 | `ctx.fs` | 文件系统对象（`getcwd()` `list_dir()` `read_file()` 等） |
 | `ctx.platform` | 平台信息（`system` `home_dir` `is_windows()` 等） |
 | `ctx.settings` | 全局设置（`get()`） |
@@ -201,8 +209,42 @@ def on_unload(ctx):
 | `ctx.log(msg)` | 记录日志（加载阶段会打印） |
 | `ctx.command_exists(name)` | 命令是否已存在 |
 | `ctx.register_command(name, fn, usage, desc)` | 运行期动态注册命令 |
+| `ctx.unregister_command(name)` | 注销本插件动态注册的命令（v2.2） |
+| `ctx.env_get(key, default)` | 读取环境变量（与系统命令共享，v2.2） |
+| `ctx.env_set(key, value)` | 设置环境变量，子进程立即可见（v2.2） |
+| `ctx.env_unset(key)` | 删除环境变量（v2.2） |
+| `ctx.which(command)` | 在 PATH 中查找命令路径，找不到返回 `None`（v2.2） |
+| `ctx.run(command, args=None, stdin=None)` | 执行系统命令/显式路径，返回 `(退出码, 输出)`（v2.2） |
+| `ctx.warn(msg)` | 记录插件警告，显示在 `plugin info` / `plugin doctor`（v2.2） |
 
 **可用的着色 key**：`success` `error` `warning` `info` `title` `dir` `file` `link` `command`
+
+---
+
+## 多文件插件（v2.2）
+
+`plugin.py` 可以直接 `import` 插件目录内的辅助模块，不需要额外配置：
+
+```
+plugins/myplugin/
+├── plugin.json
+├── plugin.py       import helper
+└── helper.py       VALUE = "hello"
+```
+
+加载插件期间 KShell 会临时把插件目录加入 `sys.path`，加载完成后立即移除；
+卸载/重载时会一并清理插件目录来源的模块缓存，因此修改 `helper.py` 后
+`plugin reload` 也能生效。
+
+---
+
+## 命令覆盖、别名冲突与诊断（v2.2）
+
+- 插件命令与已有命令（内置/其他插件）同名时会**覆盖**它，并在 `plugin info`
+  与 `plugin list` 中给出警告；禁用/卸载该插件后，**原有命令会自动还原**。
+- 别名与已有命令冲突时会被**忽略并告警**，不会静默覆盖。
+- 同一插件 `commands` 中重复声明命令名会导致加载失败。
+- 使用 `plugin doctor` 可一次性检查：搜索目录缺失、加载错误、警告以及跨插件命令冲突。
 
 ---
 
@@ -295,8 +337,11 @@ $ hello KShell
 
 ```bash
 plugin list                 # 看加载状态（已加载 / 已禁用 / 失败）
-plugin info <名称>           # 看失败原因、注册了哪些命令、当前配置
+plugin info <名称>           # 看失败原因、命令、配置、警告
 plugin reload <名称>         # 改完代码立即生效，无需重启 KShell
+plugin enable/disable <名称> # 立即加载/卸载，无需手动 reload（v2.2）
+plugin reset <名称> [键]     # 清除配置覆盖，恢复默认值（v2.2）
+plugin doctor               # 诊断目录、加载错误、警告与命令冲突（v2.2）
 plugin dirs                 # 确认插件目录是否在搜索路径里
 ```
 
@@ -307,9 +352,12 @@ plugin dirs                 # 确认插件目录是否在搜索路径里
 | `加载失败: plugin.json JSON 解析失败` | JSON 语法错误（多余的逗号、注释） |
 | `插件名 "x" 与目录名 "y" 不一致` | `name` 字段必须等于目录名 |
 | `命令 "x" 声明的函数 cmd_x() 在 plugin.py 中不存在` | 函数名拼写错误，或 `function` 字段写错 |
-| `需要 KShell >=x.y.z，当前 2.1.0` | `kshell` 字段要求的版本高于当前版本 |
+| `需要 KShell >=x.y.z，当前 2.2.0` | `kshell` 字段要求的版本高于当前版本 |
 | 命令没出现，也没报错 | 插件被禁用了（`plugin list` 显示「已禁用」），执行 `plugin enable <名称>` |
 | 改了代码没生效 | 执行 `plugin reload <名称>`（热重载会重新编译源码，不会被字节码缓存影响） |
+| 改了辅助模块没生效 | 同上，`plugin reload` 会同时重载插件目录内的辅助模块（v2.2） |
+| 提示「别名与已有命令冲突」 | 别名与内置命令重名，已自动忽略；换一个别名即可 |
+| 想确认插件环境是否有问题 | 执行 `plugin doctor` 查看诊断报告（v2.2） |
 
 **在插件里打印调试信息**：用 `ctx.log()`，或直接 `return` 出来看输出（返回值会自动显示）。
 
@@ -320,7 +368,7 @@ plugin dirs                 # 确认插件目录是否在搜索路径里
 - **插件名**：小写 + 连字符，如 `git-tools`；避免与内置命令重名（会覆盖内置命令）
 - **命令名**：尽量短且语义清晰；`plugin` 已被 KShell 占用
 - **版本号**：语义化版本 `主版本.次版本.修订号`
-- **`kshell` 字段**：声明你依赖的最低 KShell 版本，例如 `">=2.1.0"`
+- **`kshell` 字段**：声明你依赖的最低 KShell 版本，例如 `">=2.2.0"`
 - **配置文件**：不要在插件目录外写文件；用户配置请用 `ctx.set()`
 - **依赖**：尽量只用 Python 标准库。若必须用第三方库，请在 README 中说明并做好 ImportError 兜底
 
@@ -357,4 +405,4 @@ KShell 目前**不提供插件沙箱**。如果你需要运行不受信任的插
 
 ---
 
-**相关文档**：[README](README.md) · [2.1.0 版本文档](RELEASE_2.1.0.md) · [项目结构](STRUCTURE.md)
+**相关文档**：[README](README.md) · [2.2.0 版本文档](RELEASE_2.2.0.md) · [项目结构](STRUCTURE.md)

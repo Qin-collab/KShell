@@ -1,12 +1,12 @@
-# 备份 2.0 全部文件（排除 .git / 构建中间产物 / 截图 / 备份自身）
-# 生成: .backup/v2.0.0_<时间戳>/  + 同名 zip + manifest.json
+# 备份 2.2 全部文件（排除 .git / 构建中间产物 / 截图 / 备份自身）
+# 生成: .backup/v2.2.0_<时间戳>/  + 同名 zip + manifest.json
 
 $ErrorActionPreference = 'Stop'
 
 $root = 'D:\Code\KShell'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backupRoot = Join-Path $root '.backup'
-$dest = Join-Path $backupRoot "v2.0.0_$stamp"
+$dest = Join-Path $backupRoot "v2.2.0_$stamp"
 
 # 排除规则（相对于项目根）
 $excludeDirs = @('.git', '.backup', '__pycache__', 'build', '.shots', 'node_modules')
@@ -57,7 +57,7 @@ foreach ($rel in $files) {
 # ---------- 写入清单 ----------
 $manifestObj = [ordered]@{
   project      = 'KShell'
-  version      = '2.0.0'
+  version      = '2.2.0'
   backupTime   = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss zzz')
   fileCount    = $manifest.Count
   totalBytes   = $totalBytes

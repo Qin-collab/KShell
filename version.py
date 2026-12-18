@@ -4,9 +4,9 @@ KShell 版本信息（单一来源）
 其他模块统一从此处读取版本号，避免各处硬编码不一致。
 """
 
-VERSION = '2.1.0'          # 完整版本号
-VERSION_SHORT = '2.1'      # 横幅/提示符中显示的短版本
-RELEASE_NAME = 'Plugin'
+VERSION = '2.2.0'          # 完整版本号
+VERSION_SHORT = '2.2'      # 横幅/提示符中显示的短版本
+RELEASE_NAME = 'Plugin Pro'
 
 
 def version_tuple(version: str = None):

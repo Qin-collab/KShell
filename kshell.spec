@@ -21,7 +21,7 @@ PROJECT_MODULES = [
     'terminal', 'kplatform', 'filesystem', 'parser',
     'process', 'builtin', 'settings', 'banner', 'theme',
     'commands_extra', 'syscmd',
-    # v2.1 插件系统
+    # v2.2 插件系统（含多文件插件诊断与 PATH 修复）
     'pluginmgr', 'commands_plugin', 'version',
 ]
 

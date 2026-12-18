@@ -98,7 +98,7 @@ HTML/
 | 章节 | 内容 |
 |------|------|
 | 30 秒上手 | `plugin new` 脚手架命令演示 |
-| 插件结构 | 目录约定与 5 级搜索优先级 |
+| 插件结构 | 目录约定与 6 级搜索优先级（含 `KSHELL_PLUGIN_PATH`） |
 | plugin.json | 完整字段表 + 三种 commands 写法 |
 | plugin.py | 函数签名、**选项解析注意点**（短选项是布尔标志） |
 | ctx API | 全部上下成员与着色 key |
@@ -107,6 +107,7 @@ HTML/
 | 插件画廊 | 动态加载 + 标签筛选 |
 | 提交指南 | 步骤与发布前自查清单 |
 | 安全须知 | 权限模型与注意事项 |
+| v2.2 增强 | 多文件插件、命令覆盖与冲突诊断、`plugin doctor` / `plugin reset` |
 
 页面特性：侧栏目录（滚动高亮）、代码复制按钮、整页响应式（390 / 768 / 1440 均无横向溢出）。
 
@@ -126,7 +127,7 @@ HTML/
       "repo": "https://github.com/Qin-collab/KShell/tree/main/plugins/pwgen",
       "commands": ["pwgen", "uuid", "passwd-strength"],
       "tags": ["示例", "安全", "工具"],
-      "kshell": ">=2.1.0",
+      "kshell": ">=2.2.0",
       "official": true,
       "featured": false
     }
@@ -265,7 +266,7 @@ module.exports = {
   releasesUrl: 'https://github.com/Qin-collab/KShell/releases',
   latestReleaseUrl: 'https://github.com/Qin-collab/KShell/releases/latest',
 
-  fallback: { version: '2.0.0', tag: 'v2.0.0' },   // API 不可用时使用
+  fallback: { version: '2.2.0', tag: 'v2.2.0' },   // API 不可用时使用
 
   assetRules: {                                     // 资产归类规则
     windows:  { re: /windows.*\.exe$/i, label: 'Windows 可执行文件', hint: '.exe' },

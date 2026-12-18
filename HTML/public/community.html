@@ -25,7 +25,7 @@
     <a class="brand" href="/" aria-label="KShell 首页">
       <span class="brand-mark" aria-hidden="true">&gt;_</span>
       <span class="brand-name">KShell</span>
-      <span class="brand-version" data-version>v2.1.0</span>
+      <span class="brand-version" data-version>v2.2.0</span>
     </a>
 
     <button class="nav-toggle" id="nav-toggle" aria-label="展开导航" aria-expanded="false" aria-controls="site-nav">
@@ -57,13 +57,13 @@
         <span class="pill-dot" aria-hidden="true"></span>
         开发者社区
         <span class="pill-sep">·</span>
-        KShell <strong data-version>v2.1.0</strong> 插件系统
+        KShell <strong data-version>v2.2.0</strong> 插件系统
       </p>
 
       <h1>用 <span class="grad">JSON + Python</span><br>扩展你的终端</h1>
 
       <p class="lead">
-        插件 = 一个 <code>plugin.json</code>（元数据与配置）+ 一个 <code>plugin.py</code>（实现）。
+        插件 = 一个 <code>plugin.json</code>（元数据与配置）+ 一个 <code>plugin.py</code>（实现），需要时还可带辅助模块。
         <strong>不需要修改 KShell 本体</strong>，放进 <code>plugins/</code> 目录即可被自动发现、加载与热重载。
       </p>
 
@@ -112,11 +112,13 @@
 <span class="p">$</span> myplugin hello                <span class="c"># 运行你的命令</span>
 hello hello（配置 example=value）
 
-<span class="p">$</span> <span class="f">plugin info</span> myplugin         <span class="c"># 查看注册结果与配置项</span></code></pre>
+<span class="p">$</span> <span class="f">plugin info</span> myplugin         <span class="c"># 查看注册结果与配置项</span>
+<span class="p">$</span> <span class="f">plugin doctor</span>              <span class="c"># 诊断目录、加载错误与冲突</span></code></pre>
           <button class="copy-btn" data-copy="plugin new myplugin
 plugin reload myplugin
 myplugin hello
-plugin info myplugin">复制</button>
+plugin info myplugin
+plugin doctor">复制</button>
         </div>
 
         <div class="callout">
@@ -149,7 +151,8 @@ plugin info myplugin">复制</button>
               <tr><td>2</td><td><code>项目根/plugins/</code></td><td>源码运行时使用</td></tr>
               <tr><td>3</td><td><code>可执行文件同级/plugins/</code></td><td><strong>推荐放自己的插件</strong></td></tr>
               <tr><td>4</td><td><code>~/.kshell/plugins/</code></td><td>用户级插件</td></tr>
-              <tr><td>5</td><td><code>plugins.dirs</code> 配置项</td><td>自定义目录</td></tr>
+              <tr><td>5</td><td><code>KSHELL_PLUGIN_PATH</code> 环境变量</td><td>开发 / CI 临时加入（按系统路径分隔符）</td></tr>
+              <tr><td>6</td><td><code>plugins.dirs</code> 配置项</td><td>自定义目录</td></tr>
             </tbody>
           </table>
         </div>
@@ -170,7 +173,8 @@ plugin info myplugin">复制</button>
   <span class="k">"version"</span>: <span class="s">"1.0.0"</span>,
   <span class="k">"author"</span>: <span class="s">"你的名字"</span>,
   <span class="k">"description"</span>: <span class="s">"插件的一句话说明"</span>,
-  <span class="k">"kshell"</span>: <span class="s">"&gt;=2.1.0"</span>,             <span class="c">// 要求的 KShell 版本</span>
+  <span class="k">"kshell"</span>: <span class="s">"&gt;=2.2.0"</span>,             <span class="c">// 要求的 KShell 版本</span>
+  <span class="k">"tags"</span>: [<span class="s">"工具"</span>, <span class="s">"示例"</span>],              <span class="c">// 插件标签（v2.2）</span>
   <span class="k">"enabled"</span>: <span class="n">true</span>,
   <span class="k">"commands"</span>: {
     <span class="k">"myplugin"</span>: {
@@ -198,6 +202,7 @@ plugin info myplugin">复制</button>
               <tr><td><code>homepage</code></td><td>否</td><td>主页或仓库地址</td></tr>
               <tr><td><code>kshell</code></td><td>否</td><td>支持 <code>&gt;=</code> <code>&lt;=</code> <code>&gt;</code> <code>&lt;</code> <code>==</code> <code>!=</code>；只写版本号视为最低版本</td></tr>
               <tr><td><code>enabled</code></td><td>否</td><td>默认是否启用（用户配置优先级更高）</td></tr>
+              <tr><td><code>tags</code></td><td>否</td><td>插件标签，数组或逗号分隔字符串（v2.2）</td></tr>
               <tr><td><code>commands</code></td><td>否</td><td>省略则自动发现 <code>cmd_*</code> 函数</td></tr>
               <tr><td><code>settings</code></td><td>否</td><td>默认配置项，用户可用 <code>plugin config</code> 覆盖</td></tr>
             </tbody>
@@ -228,6 +233,17 @@ plugin info myplugin">复制</button>
 <span class="c">// cmd_auto_one → 命令 auto-one</span></code></pre>
             <p>扫描 <code>plugin.py</code> 中所有 <code>cmd_xxx</code> 函数</p>
           </div>
+        </div>
+
+        <h3>多文件插件（v2.2）</h3>
+        <p>插件目录内可以放置辅助模块，<code>plugin.py</code> 直接 <code>import</code> 即可。加载期间插件目录会临时加入 <code>sys.path</code>，<code>plugin reload</code> 会同步重载这些模块，卸载时自动清理。</p>
+
+        <div class="file-tree">
+          <div class="ft-line"><span class="ft-dir">plugins/</span></div>
+          <div class="ft-line"><span class="ft-branch">└──</span> <span class="ft-dir">myplugin/</span></div>
+          <div class="ft-line"><span class="ft-branch">&nbsp;&nbsp;&nbsp;&nbsp;├──</span> <span class="ft-file">plugin.json</span></div>
+          <div class="ft-line"><span class="ft-branch">&nbsp;&nbsp;&nbsp;&nbsp;├──</span> <span class="ft-file">plugin.py</span> <span class="ft-note">from helper import format_text</span></div>
+          <div class="ft-line"><span class="ft-branch">&nbsp;&nbsp;&nbsp;&nbsp;└──</span> <span class="ft-file">helper.py</span> <span class="ft-note">插件私有辅助模块</span></div>
         </div>
       </section>
 
@@ -292,6 +308,14 @@ plugin info myplugin">复制</button>
               <tr><td><code>ctx.log(msg)</code></td><td>记录日志（加载阶段会打印）</td></tr>
               <tr><td><code>ctx.command_exists(name)</code></td><td>命令是否已存在</td></tr>
               <tr><td><code>ctx.register_command(name, fn, usage, desc)</code></td><td>运行期动态注册命令</td></tr>
+              <tr><td><code>ctx.unregister_command(name)</code></td><td>撤销运行期注册的命令（v2.2）</td></tr>
+              <tr><td><code>ctx.cwd</code></td><td>当前工作目录（<code>pathlib.Path</code>，v2.2）</td></tr>
+              <tr><td><code>ctx.env_get(name, default)</code> / <code>ctx.env_set</code> / <code>ctx.env_unset</code></td><td>读写进程环境变量（v2.2）</td></tr>
+              <tr><td><code>ctx.which(command)</code></td><td>查找系统 PATH 命令路径（v2.2）</td></tr>
+              <tr><td><code>ctx.run(command, args, stdin)</code></td><td>调用 KShell / 系统命令并取输出（v2.2）</td></tr>
+              <tr><td><code>ctx.warn(message)</code></td><td>记录警告，显示在 <code>plugin list</code> / <code>plugin doctor</code>（v2.2）</td></tr>
+              <tr><td><code>ctx.reset(key=None)</code></td><td>重置插件配置为默认值（v2.2）</td></tr>
+              <tr><td><code>ctx.process</code></td><td>进程管理器（v2.2）</td></tr>
             </tbody>
           </table>
         </div>
@@ -434,6 +458,7 @@ plugin info myplugin">复制</button>
             <li><code>plugin.json</code> 中 <code>name</code> 与目录名一致</li>
             <li>所有 <code>commands</code> 声明的函数都真实存在</li>
             <li><code>plugin list</code> 中状态为「已加载」</li>
+            <li><code>plugin doctor</code> 无错误与警告</li>
             <li>每条命令都试过：正常参数、缺参数、错误参数</li>
             <li>没有硬编码密钥</li>
             <li>已声明 <code>kshell</code> 最低版本</li>
@@ -447,7 +472,13 @@ plugin info myplugin">复制</button>
 <span class="p">$</span> <span class="f">plugin reload</span> myplugin       <span class="c"># 确认无语法错误</span></code></pre>
           <button class="copy-btn" data-copy="plugin list
 plugin info myplugin
-plugin reload myplugin">复制</button>
+plugin reload myplugin
+plugin doctor">复制</button>
+        </div>
+
+        <div class="callout">
+          <strong>诊断与重置（v2.2）</strong>
+          <p><code>plugin doctor</code> 汇总目录缺失、加载错误、警告与命令 / 别名冲突；<code>plugin reset &lt;名称&gt;</code> 清除用户覆盖的配置，恢复插件默认值。<code>plugin enable/disable</code> 即时生效，无需手动 reload。</p>
         </div>
       </section>
 

@@ -1,14 +1,16 @@
 """
-KShell - 进程管理模块 (v2.0)
+KShell - 进程管理模块 (v2.2)
 使用 subprocess 执行系统命令。
 
-v2.0 变化:
-  * 集成 SystemCommandResolver，直接使用系统 PATH 中的命令
-  * 新增 run_system()：完整 argv 透传（不再丢失 -x/--long 选项）
-  * 支持 Windows cmd.exe 内部命令（dir/ver/title 等）
+v2.2 变化:
+  * 环境变量实时同步 os.environ：`set PATH=...` / `export` 立即对系统命令生效
+  * PATH 变更自动触发解析器重建；同时支持显式路径和带扩展名命令
+  * cmd 内部命令优先使用 ComSpec（%ComSpec% / System32\\cmd.exe）兜底
+  * run_system() 继续完整 argv 透传，并支持 stdin_data 管道输入
   * 输出使用 errors='replace' 解码，避免非 UTF-8 输出导致崩溃
 """
 
+import os
 import pathlib
 import subprocess
 import sys
@@ -16,20 +18,21 @@ from typing import Optional, Tuple, List
 from kplatform import Platform
 from syscmd import SystemCommandResolver
 
+
 class ProcessManager:
     """进程管理器"""
 
     def __init__(self, platform: Platform):
         self.platform = platform
-        self.env = self._get_env_vars()
+        # v2.2: 直接引用 os.environ（实时同步），而不是启动时拷贝快照
+        self.env = os.environ
         self.filesystem = None
-        # 系统命令解析器（扫描 PATH）
-        self.resolver = SystemCommandResolver(platform, self.env)
+        # 系统命令解析器（扫描 PATH，cwd 跟随 KShell 当前目录）
+        self.resolver = SystemCommandResolver(platform, self.env, self._get_cwd)
 
-    def _get_env_vars(self) -> dict:
-        """获取环境变量"""
-        import os
-        return dict(os.environ)
+    def _get_env_vars(self):
+        """获取环境变量（兼容旧接口，返回实时环境映射）"""
+        return self.env
 
     # ------------------------------------------------------------------
     # 环境与工作目录
@@ -46,10 +49,30 @@ class ProcessManager:
                 return self.filesystem.getcwd()
             except Exception:
                 pass
-        return str(pathlib.Path.cwd())
+        try:
+            return str(pathlib.Path.cwd())
+        except Exception:
+            return '.'
+
+    def _env_lookup(self, name: str) -> Optional[str]:
+        """按名称读取环境变量（大小写不敏感兜底）"""
+        try:
+            if name in self.env:
+                value = self.env.get(name)
+                return None if value is None else str(value)
+        except Exception:
+            pass
+        target = name.upper()
+        try:
+            for key, value in self.env.items():
+                if str(key).upper() == target:
+                    return None if value is None else str(value)
+        except Exception:
+            pass
+        return None
 
     # ------------------------------------------------------------------
-    # 系统命令解析（v2.0）
+    # 系统命令解析（v2.0 起；v2.2 支持自动刷新与显式路径）
     # ------------------------------------------------------------------
 
     def refresh_commands(self) -> int:
@@ -68,6 +91,24 @@ class ProcessManager:
     # 执行
     # ------------------------------------------------------------------
 
+    def _comspec(self) -> str:
+        """Windows cmd.exe 路径（优先 ComSpec，其次 System32，最后回退 cmd.exe）"""
+        comspec = self._env_lookup('ComSpec')
+        if comspec and pathlib.Path(comspec).is_file():
+            return comspec
+        system_root = self._env_lookup('SystemRoot') or self._env_lookup('WINDIR')
+        if system_root:
+            candidate = pathlib.Path(system_root) / 'System32' / 'cmd.exe'
+            if candidate.is_file():
+                return str(candidate)
+        return 'cmd.exe'
+
+    def _build_argv(self, command: str, entry, args: List[str]) -> List[str]:
+        """根据解析结果构造真实 argv"""
+        if entry.kind == 'cmd_builtin':
+            return [self._comspec(), '/c', command] + list(args)
+        return [entry.path] + list(args)
+
     def run_system(self, command: str, args: List[str],
                    stdin_data: Optional[str] = None) -> Tuple[int, str]:
         """
@@ -80,11 +121,7 @@ class ProcessManager:
         if entry is None:
             return 127, f"{command}: command not found\n"
 
-        if entry.kind == 'cmd_builtin':
-            # cmd.exe 内部命令需要 shell 解释
-            argv = ['cmd', '/c', command] + list(args)
-        else:
-            argv = [entry.path] + list(args)
+        argv = self._build_argv(command, entry, list(args))
 
         try:
             result = subprocess.run(
@@ -101,8 +138,11 @@ class ProcessManager:
                 output += result.stderr
             return result.returncode, output
 
-        except FileNotFoundError:
-            return 127, f"{command}: command not found\n"
+        except FileNotFoundError as e:
+            # 区分「命令不存在」与「当前工作目录不存在」
+            if entry.kind != 'cmd_builtin' and not pathlib.Path(entry.path).is_file():
+                return 127, f"{command}: command not found\n"
+            return 1, f"{command}: 执行失败（{e}）\n"
         except PermissionError as e:
             return 126, f"{command}: 权限不足 ({e})\n"
         except KeyboardInterrupt:
@@ -122,7 +162,7 @@ class ProcessManager:
         try:
             if shell:
                 if self.platform.is_windows():
-                    full_cmd = ['cmd', '/c', command] + args
+                    full_cmd = [self._comspec(), '/c', command] + args
                 else:
                     full_cmd = [command] + args
             else:
@@ -155,10 +195,7 @@ class ProcessManager:
             if entry is None:
                 print(f"{command}: command not found")
                 return 127
-            if entry.kind == 'cmd_builtin':
-                full_cmd = ['cmd', '/c', command] + args
-            else:
-                full_cmd = [entry.path] + args
+            full_cmd = self._build_argv(command, entry, list(args))
             result = subprocess.run(
                 full_cmd,
                 env=self.env,
@@ -177,21 +214,32 @@ class ProcessManager:
     # ------------------------------------------------------------------
 
     def set_env(self, key: str, value: str):
-        """设置环境变量"""
-        self.env[key] = value
+        """设置环境变量（直接写入 os.environ，系统命令立即可见）"""
+        key = str(key)
+        self.env[key] = str(value)
+        if key.upper() == 'PATH':
+            self.resolver.refresh()
 
     def get_env(self, key: str) -> Optional[str]:
         """获取环境变量"""
-        return self.env.get(key)
+        return self._env_lookup(key)
 
     def unset_env(self, key: str):
         """删除环境变量"""
-        if key in self.env:
-            del self.env[key]
+        try:
+            self.env.pop(key, None)
+        except Exception:
+            # Windows 大小写不敏感回退
+            target = str(key).upper()
+            for existing in list(self.env.keys()):
+                if str(existing).upper() == target:
+                    self.env.pop(existing, None)
+        if str(key).upper() == 'PATH':
+            self.resolver.refresh()
 
     def list_env(self) -> dict:
         """列出所有环境变量"""
-        return self.env.copy()
+        return dict(self.env)
 
     def which(self, command: str) -> Optional[str]:
         """查找系统命令路径"""

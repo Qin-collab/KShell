@@ -12,7 +12,7 @@ set -e
 
 cd "$(dirname "$0")/.."
 PROJECT_ROOT="$(pwd)"
-VERSION="1.0.0"
+VERSION="2.2.0"
 DIST_DIR="$PROJECT_ROOT/dist"
 PACKAGE_DIR="$PROJECT_ROOT/packaging/deb/kshell"
 

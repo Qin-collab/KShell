@@ -17,6 +17,8 @@
 - ✅ 可配置设置（JSON）
 - ✅ 多种提示符样式
 - ✅ 6 种颜色主题（可预览/切换/持久化）
+- ✅ 系统 PATH 命令直通（显式路径、环境变量实时同步）
+- ✅ 插件系统（JSON + Python，热重载、即时启停、诊断）
 
 ## 安装
 
@@ -370,6 +372,79 @@ config set use_colors false
 
 > 重定向输出到文件时会自动清理 ANSI 颜色码，不会污染文件内容。
 
+## v2.2 新特性
+
+### 1. 系统 PATH 修复与增强
+
+修复了此前「修改 PATH 后系统命令不生效」的问题，并补齐了 PATH 命令的使用场景：
+
+- **环境变量实时同步**：`ProcessManager` 直接使用 `os.environ`，`set PATH=...`、
+  `export`、`unset` 立即对系统命令及其子进程生效（此前是启动时快照，改动只在 Shell 内部可见）
+- **PATH 变更自动重建索引**：无论是 `set PATH=...`、`path -a/-r` 还是外部直接修改，
+  下一次解析命令时都会自动重新扫描；`path -a` 还会同步写回 `os.environ`
+- **显式路径**：支持 `./script.sh`、`.\tool.cmd`、`C://tools//run.exe` 等直接执行，
+  相对路径按 KShell 当前工作目录解析
+- **带扩展名命令**：Windows 下可直接输入 `python.exe`、`npm.cmd`
+- **`PATH` 解析健壮性**：大小写不敏感读取环境变量、处理带引号/带空格的 PATH 条目、
+  识别相对 PATH 目录、`path -a` 校验目录存在并规范化短路径
+- **cmd 内部命令兜底**：优先使用 `%ComSpec%`，其次 `%SystemRoot%\System32\cmd.exe`，
+  PATH 被清空时 `ver`、`dir` 等仍可执行
+
+```bash
+$ set PATH=D://tools;%PATH%     # 立即生效
+$ .\mytool.exe --version       # 显式路径直接执行
+$ path -a D://tools             # 添加目录并同步环境变量
+```
+
+### 2. 插件系统增强
+
+- **即时启停**：`plugin disable <名称>` 立即移除命令，`plugin enable <名称>` 立即加载，
+  不再需要手动 `plugin reload`
+- **全量重载彻底清理**：`plugin reload` 会先卸载旧插件，删除/禁用插件后不会残留命令
+- **新增 `plugin reset`**：清除插件配置覆盖、恢复默认值（支持单键或全部）
+- **新增 `plugin doctor`**：诊断搜索目录、加载错误、警告与跨插件命令冲突
+- **多文件插件**：`plugin.py` 可直接 `import` 插件目录内的辅助模块，重载/卸载自动清理
+- **命令覆盖可还原**：插件覆盖内置命令后会记录告警，禁用/卸载时自动还原原命令；
+  冲突别名会被忽略并告警，不再静默覆盖
+- **约束更严格**：`commands` 中重复命令名直接报错；`tags` 标签元数据展示在 `plugin info`
+- **配置支持 JSON 值**：`plugin config` 可写入数组/对象，如 `arr=[1,2]`
+- **`KSHELL_PLUGIN_PATH`**：通过环境变量临时追加插件搜索目录（按系统分隔符分隔）
+
+### 3. `ctx` 上下文新增能力
+
+```python
+def cmd_demo(args, options, ctx):
+    ctx.warn('这是一条插件警告')                 # 显示在 plugin info / doctor
+    ctx.env_set('MY_FLAG', '1')                 # 子进程立即看到
+    code, out = ctx.run('python', ['--version']) # 调用 PATH 或显式路径命令
+    ctx.reset('greeting')                       # 清除配置覆盖
+    return 0, f'{ctx.cwd} | {ctx.which("python")}'
+```
+
+新增成员：`ctx.cwd`、`ctx.process`、`ctx.env_get`、`ctx.env_set`、`ctx.env_unset`、
+`ctx.which`、`ctx.run`、`ctx.warn`、`ctx.reset`、`ctx.unregister_command`。
+
+### 4. `plugin` 命令速查
+
+```bash
+plugin list                  # 列出全部插件（显示警告数）
+plugin info <名称>            # 详情：命令、别名归属、配置、警告、辅助模块
+plugin enable <名称>          # 立即启用并加载
+plugin disable <名称>         # 立即禁用并移除命令
+plugin reload [名称]          # 热重载（省略名称则全量重载并清理）
+plugin config <名称> k=v      # 修改配置（支持 true/false/数字/JSON）
+plugin reset <名称> [k]       # 恢复默认配置
+plugin doctor                # 插件诊断
+plugin dirs                  # 搜索目录
+plugin new <名称>             # 生成骨架
+```
+
+### 5. 版本与测试
+
+- 版本号升级至 **2.2.0**（`version.py` 单一来源）
+- 新增测试：`test_v22_path.py`（26 项）、`test_v22_plugins.py`（60 项）
+- 详细说明见 [RELEASE_2.2.0.md](RELEASE_2.2.0.md)
+
 ## v2.1 新特性
 
 ### 1. 插件系统：JSON 配置 + Python 实现
@@ -501,14 +576,14 @@ path -F               # 强制重新扫描系统命令
 ### 模块结构
 
 - `kplatform.py` - 平台检测和底层接口抽象（命名避免与标准库冲突）
-- `version.py` - **v2.1** 版本号单一来源 + 版本要求校验
-- `pluginmgr.py` - **v2.1** 插件系统核心（发现、加载、注册、配置、脚手架）
-- `commands_plugin.py` - **v2.1** `plugin` 命令组
-- `plugins/` - **v2.1** 官方示例插件（hello / pwgen / sysinfo）
-- `syscmd.py` - **v2.0** 系统 PATH 命令解析（PATH 扫描、PATHEXT、cmd 内部命令、遮蔽报告）
+- `version.py` - **v2.2** 版本号单一来源 + 版本要求校验
+- `pluginmgr.py` - **v2.2** 插件系统核心（发现、加载、注册、配置、诊断、脚手架、多文件插件）
+- `commands_plugin.py` - **v2.2** `plugin` 命令组（含 reset / doctor）
+- `plugins/` - **v2.2** 官方示例插件（hello / pwgen / sysinfo）
+- `syscmd.py` - **v2.2** 系统 PATH 命令解析（自动重建索引、显式路径、PATHEXT、cmd 内部命令、遮蔽报告）
 - `filesystem.py` - 文件系统操作（使用 pathlib 和 shutil）
 - `parser.py` - 命令解析器（含 `raw_split` 原始参数切分）
-- `process.py` - 进程管理（使用 subprocess，完整 argv 透传）
+- `process.py` - 进程管理（使用 subprocess，完整 argv 透传，环境变量实时同步）
 - `builtin.py` - 内置命令实现
 - `commands_extra.py` - 扩展命令（`path`、`calc` 等）
 - `theme.py` - 颜色主题（ANSI 转义码 + 预设主题）

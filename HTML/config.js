@@ -16,9 +16,9 @@ module.exports = {
 
   // 版本回退值：GitHub API 不可用时使用（限流、离线等）
   fallback: {
-    version: '2.0.0',
-    tag: 'v2.0.0',
-    publishedAt: '2026-10-02T08:42:06Z',
+    version: '2.2.0',
+    tag: 'v2.2.0',
+    publishedAt: '2026-12-18T12:00:00Z',
   },
 
   // 站点信息
@@ -26,7 +26,7 @@ module.exports = {
     title: 'KShell',
     tagline: '纯 Python 编写的跨平台终端',
     license: 'Apache-2.0',
-    commandCount: 68,
+    commandCount: 69,
     builtinCount: 36,
     extraCount: 32,
     themeCount: 6,

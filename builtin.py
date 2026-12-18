@@ -376,26 +376,31 @@ class BuiltinCommands:
             return text
 
         output = [
-            _c("KShell 2.1 - 跨平台终端", 'banner_title'),
+            _c("KShell 2.2 - 跨平台终端", 'banner_title'),
             "",
-            _c("插件系统 (v2.1 新特性):", 'title'),
+            _c("插件系统 (v2.2):", 'title'),
             "  plugin               - 列出全部插件",
-            "  plugin info <名称>    - 插件详情（元数据、命令、配置）",
-            "  plugin enable/disable <名称> - 启用/禁用插件",
+            "  plugin info <名称>    - 插件详情（元数据、命令、配置、警告）",
+            "  plugin enable/disable <名称> - 启用/禁用插件（立即生效）",
             "  plugin reload [名称]  - 重新加载插件（省略名称则全部）",
-            "  plugin config <n> k=v - 修改插件配置",
+            "  plugin config <n> k=v - 修改插件配置（支持 JSON 值）",
+            "  plugin reset <n> [k] - 恢复插件配置默认值",
+            "  plugin doctor        - 诊断插件目录、加载错误与命令冲突",
             "  plugin new <名称>     - 生成插件骨架（开发用）",
             "  plugin dirs          - 显示插件搜索目录",
             "  插件开发             - 见项目根目录 PLUGIN_DEV.md",
             "",
-            _c("系统命令 (v2.0 特性):", 'title'),
+            _c("系统命令 (v2.2 增强):", 'title'),
             "  任意 PATH 中的命令   - 直接输入即可执行，如 git, python, ipconfig",
+            "  显式路径             - 支持 ./script.sh、C:\\path\\tool.exe",
+            "  带扩展名命令         - Windows 下支持 python.exe / npm.cmd",
             "  command <cmd>        - 强制执行系统版本，绕过同名内置命令",
             "  path                 - 查看 PATH 目录与系统命令总数",
             "  path -s <关键字>      - 搜索系统命令",
             "  path -b              - 显示被内置命令优先接管的系统命令",
             "  path -a / -r <目录>   - 添加/移除 PATH 目录（当前会话）",
             "  path -F              - 强制重新扫描系统命令",
+            "  set PATH=...         - 修改 PATH 立即生效（子进程同步）",
             "  优先级               - 内置命令优先于系统同名命令（可用 config 调整）",
             "",
             _c("文件操作:", 'title'),
@@ -482,15 +487,23 @@ class BuiltinCommands:
         if not args:
             return self.cmd_env(args, options)
 
+        pm = getattr(self, 'process_manager', None)
+        import os
+
         for arg in args:
             if '=' in arg:
                 key, value = arg.split('=', 1)
-                import os
-                os.environ[key] = value
+                if pm is not None:
+                    pm.set_env(key, value)
+                else:
+                    os.environ[key] = value
             else:
-                import os
-                if arg in os.environ:
-                    return 0, f"{arg}={os.environ[arg]}"
+                if pm is not None:
+                    existing = pm.get_env(arg)
+                else:
+                    existing = os.environ.get(arg)
+                if existing is not None:
+                    return 0, f"{arg}={existing}"
                 else:
                     return 1, f"set: {arg}: not found"
 
@@ -501,9 +514,12 @@ class BuiltinCommands:
         if not args:
             return 1, "unset: missing argument"
 
+        pm = getattr(self, 'process_manager', None)
         import os
         for key in args:
-            if key in os.environ:
+            if pm is not None:
+                pm.unset_env(key)
+            elif key in os.environ:
                 del os.environ[key]
 
         return 0, ''

@@ -645,19 +645,39 @@ class ExtraCommands:
                 lines.append(f"  {name:<14} -> 系统: {cmd.path}")
             return 0, '\n'.join(lines)
 
+        def _norm_dir(value):
+            """规范化目录用于比较（解析短路径/符号链接，Windows 忽略大小写）"""
+            try:
+                text = str(pathlib.Path(str(value)).expanduser().resolve())
+            except (OSError, ValueError):
+                try:
+                    text = str(pathlib.Path(str(value)).expanduser())
+                except (OSError, ValueError):
+                    text = str(value)
+            return text.lower() if self.platform.is_windows() else text
+
         # 添加目录
         add_dir = options.get('a') or options.get('add')
         if add_dir is True:
             add_dir = args[0] if args else None
         if add_dir:
+            try:
+                target = pathlib.Path(str(add_dir)).expanduser()
+            except (OSError, ValueError):
+                return 1, f"path: 非法目录: {add_dir}"
+            if not target.is_dir():
+                return 1, f"path: 目录不存在: {add_dir}"
+            try:
+                target_text = str(target.resolve())
+            except OSError:
+                target_text = str(target)
             entries = resolver.path_entries()
-            if str(add_dir) in entries:
-                return 0, f"PATH 中已存在: {add_dir}"
-            entries.append(str(add_dir))
+            if any(_norm_dir(e) == _norm_dir(target_text) for e in entries):
+                return 0, f"PATH 中已存在: {target_text}"
+            entries.append(target_text)
+            # pm.set_env 会同步写入 os.environ 并刷新解析器
             pm.set_env('PATH', self.platform.get_env_separator().join(entries))
-            resolver.env = pm.env
-            pm.refresh_commands()
-            return 0, f"已添加: {add_dir}（仅当前会话有效）"
+            return 0, f"已添加: {target_text}（仅当前会话有效）"
 
         # 移除目录
         rm_dir = options.get('r') or options.get('remove')
@@ -665,12 +685,10 @@ class ExtraCommands:
             rm_dir = args[0] if args else None
         if rm_dir:
             entries = resolver.path_entries()
-            remaining = [e for e in entries if e != str(rm_dir)]
+            remaining = [e for e in entries if _norm_dir(e) != _norm_dir(rm_dir)]
             if len(remaining) == len(entries):
                 return 1, f"PATH 中不存在: {rm_dir}"
             pm.set_env('PATH', self.platform.get_env_separator().join(remaining))
-            resolver.env = pm.env
-            pm.refresh_commands()
             return 0, f"已移除: {rm_dir}（仅当前会话有效）"
 
         # 默认：列出 PATH

@@ -1,16 +1,17 @@
 """
-KShell - 插件系统核心 (v2.1)
+KShell - 插件系统核心 (v2.2)
 
 插件 = 一个目录，包含：
     plugin.json   元数据、命令声明、默认配置
     plugin.py     Python 实现（函数接收 (args, options, ctx)）
+    可选：同目录下的辅助 .py 模块（可直接 import，卸载时自动清理）
 
 设计要点:
-  · 插件目录按优先级搜索：打包内置 → 项目 plugins/ → 可执行文件同级 → 用户主目录
+  · 插件目录按优先级搜索：打包内置 → 项目 plugins/ → 可执行文件同级 → 用户主目录 → 自定义
   · plugin.json 严格校验，非法插件只报错不崩溃
   · 插件函数异常被隔离，单个插件出错不影响 KShell 本体
   · 启用状态与插件配置持久化到 kshell_config.json 的 plugins 段
-  · 支持热重载（plugin reload）与脚手架生成（plugin new）
+  · 支持热重载（plugin reload）、诊断（plugin doctor）与脚手架（plugin new）
 """
 
 import importlib.util
@@ -102,6 +103,7 @@ class Plugin:
         self.description = ''
         self.homepage = ''
         self.requires = ''
+        self.tags: List[str] = []
         self.manifest: Dict[str, Any] = {}
         self.commands: List[PluginCommand] = []
         self.settings_defaults: Dict[str, Any] = {}
@@ -110,6 +112,10 @@ class Plugin:
         self.loaded = False
         self.load_error = ''
         self.registered: List[str] = []
+        # v2.2 新增：诊断与清理信息
+        self.warnings: List[str] = []
+        self.overrides: List[str] = []
+        self.local_modules: List[str] = []
 
     # -------------------------------------------------- 配置读取
 
@@ -146,6 +152,8 @@ class PluginContext:
         self.settings = manager.settings
         self.theme = manager.theme
         self.parser = manager.parser
+        # v2.2：进程/环境能力（可能为 None，方法内已做兜底）
+        self.process = manager.process
 
     # -------------------------------------------------- 插件配置
 
@@ -161,7 +169,19 @@ class PluginContext:
         """写入本插件配置项（持久化）"""
         self._manager.set_plugin_config(self.name, key, value)
 
+    def reset(self, key: Optional[str] = None) -> bool:
+        """清除本插件的配置覆盖（key=None 清空全部），恢复默认值"""
+        return self._manager.reset_plugin_config(self.name, key)
+
     # -------------------------------------------------- 便捷能力
+
+    @property
+    def cwd(self) -> str:
+        """当前工作目录"""
+        try:
+            return self.fs.getcwd()
+        except Exception:
+            return ''
 
     def colorize(self, text: str, key: str = 'info') -> str:
         """按主题着色（无主题时原样返回）"""
@@ -176,6 +196,12 @@ class PluginContext:
         """记录一条日志（加载阶段会打印到终端）"""
         self.logs.append(str(message))
 
+    def warn(self, message: str):
+        """记录一条警告（会显示在 plugin info / plugin doctor 中）"""
+        text = str(message)
+        self._plugin.warnings.append(text)
+        self.logs.append('警告: ' + text)
+
     def command_exists(self, name: str) -> bool:
         return name in self._manager.builtin.commands
 
@@ -184,6 +210,49 @@ class PluginContext:
         """运行期动态注册一条命令"""
         spec = PluginCommand(name, function='', usage=usage, description=description)
         return self._manager.register_single_command(self._plugin, spec, func)
+
+    def unregister_command(self, name: str) -> bool:
+        """注销本插件运行期动态注册的命令"""
+        return self._manager.unregister_single_command(self._plugin, name)
+
+    # -------------------------------------------------- 系统命令 / 环境
+
+    def env_get(self, key: str, default: Any = None) -> Any:
+        """读取环境变量（与系统命令共享同一份环境）"""
+        if self.process is not None:
+            value = self.process.get_env(str(key))
+            return default if value is None else value
+        import os
+        return os.environ.get(str(key), default)
+
+    def env_set(self, key: str, value: Any):
+        """设置环境变量（当前会话有效，子进程立即可见）"""
+        if self.process is not None:
+            self.process.set_env(str(key), str(value))
+        else:
+            import os
+            os.environ[str(key)] = str(value)
+
+    def env_unset(self, key: str):
+        """删除环境变量"""
+        if self.process is not None:
+            self.process.unset_env(str(key))
+        else:
+            import os
+            os.environ.pop(str(key), None)
+
+    def which(self, command: str) -> Optional[str]:
+        """在 PATH 中查找命令路径（找不到返回 None）"""
+        if self.process is not None:
+            return self.process.which(str(command))
+        return None
+
+    def run(self, command: str, args: Optional[List[str]] = None,
+            stdin: Optional[str] = None) -> Tuple[int, str]:
+        """执行系统命令（支持 PATH 命令与显式路径），返回 (退出码, 输出)"""
+        if self.process is None:
+            return 127, f'{command}: 命令执行不可用\n'
+        return self.process.run_system(str(command), list(args or []), stdin_data=stdin)
 
 
 # ======================================================================
@@ -200,10 +269,15 @@ class PluginManager:
         self.settings = settings
         self.theme = theme
         self.builtin = builtin
+        # v2.2：插件上下文可调用系统命令 / 环境变量
+        self.process = getattr(builtin, 'process_manager', None)
 
         self.plugins: Dict[str, Plugin] = {}
         self.dirs: List[pathlib.Path] = self.resolve_dirs()
         self._module_seq = 0
+        # v2.2：记录被插件覆盖的原始命令与当前命令归属，卸载时精确还原
+        self._original_commands: Dict[str, Tuple[str, Callable]] = {}
+        self._command_owner: Dict[str, str] = {}
 
     # ---------------------------------------------------------------- 目录
 
@@ -239,6 +313,27 @@ class PluginManager:
             except Exception:
                 continue
 
+        # v2.2：环境变量 KSHELL_PLUGIN_PATH（按平台分隔符分隔，便于开发/CI）
+        env_dirs = ''
+        try:
+            if self.process is not None:
+                env_dirs = self.process.get_env('KSHELL_PLUGIN_PATH') or ''
+            else:
+                import os
+                env_dirs = os.environ.get('KSHELL_PLUGIN_PATH', '') or ''
+        except Exception:
+            env_dirs = ''
+        if env_dirs:
+            sep = self.platform.get_env_separator()
+            for item in str(env_dirs).split(sep):
+                item = item.strip().strip('"')
+                if not item:
+                    continue
+                try:
+                    dirs.append(pathlib.Path(item).expanduser())
+                except Exception:
+                    continue
+
         # 去重并保持顺序
         seen = set()
         result = []
@@ -271,6 +366,8 @@ class PluginManager:
                     if not entry.is_dir():
                         continue
                 except OSError:
+                    continue
+                if entry.name.startswith('.') or entry.name == '__pycache__':
                     continue
 
                 manifest = entry / MANIFEST_NAME
@@ -318,12 +415,41 @@ class PluginManager:
         self.settings.set('plugins.config', all_conf)
         return True
 
+    def reset_plugin_config(self, name: str, key: Optional[str] = None) -> bool:
+        """清除插件的用户配置覆盖；key=None 清除全部，否则只清除指定键"""
+        all_conf = dict(self.settings.get('plugins.config', {}) or {})
+        if name not in all_conf:
+            return False
+        if key is None:
+            all_conf.pop(name, None)
+            self.settings.set('plugins.config', all_conf)
+            return True
+        plugin_conf = dict(all_conf.get(name) or {})
+        key = str(key)
+        if key not in plugin_conf:
+            return False
+        plugin_conf.pop(key, None)
+        if plugin_conf:
+            all_conf[name] = plugin_conf
+        else:
+            all_conf.pop(name, None)
+        self.settings.set('plugins.config', all_conf)
+        return True
+
     # ---------------------------------------------------------------- 加载
 
     def load_all(self) -> Dict[str, Any]:
         """加载全部插件，返回统计信息"""
+        # v2.2 修复：先卸载旧插件，避免删除/禁用插件后其命令残留在命令表中
+        for old_name in list(self.plugins.keys()):
+            try:
+                self.unload(old_name)
+            except Exception:
+                pass
         self.plugins.clear()
-        summary = {'loaded': 0, 'disabled': 0, 'failed': 0, 'commands': 0, 'errors': []}
+
+        summary = {'loaded': 0, 'disabled': 0, 'failed': 0, 'commands': 0,
+                   'errors': [], 'warnings': []}
 
         for manifest in self.find_manifests():
             plugin = self.load(manifest.parent, quiet=True)
@@ -331,6 +457,8 @@ class PluginManager:
             if plugin.loaded:
                 summary['loaded'] += 1
                 summary['commands'] += len(plugin.registered)
+                for warning in plugin.warnings:
+                    summary['warnings'].append((plugin.name, warning))
             elif plugin.load_error:
                 summary['failed'] += 1
                 summary['errors'].append((plugin.name, plugin.load_error))
@@ -399,12 +527,27 @@ class PluginManager:
             if not callable(func):
                 plugin.load_error = (f'命令 "{spec.name}" 声明的函数 '
                                      f'{spec.function}() 在 {ENTRY_NAME} 中不存在')
-                self._unregister(registered)
+                self._unregister(registered, plugin.name)
                 return plugin
+            # v2.2：记录覆盖已有命令的情况，供诊断/告警使用
+            if spec.name in self.builtin.commands:
+                plugin.overrides.append(spec.name)
+                plugin.warnings.append(f'命令 "{spec.name}" 覆盖了已有命令')
             self._register(plugin, spec, func)
             registered.append(spec.name)
             for alias in spec.aliases:
+                if alias == spec.name or alias in registered:
+                    continue
+                if not CMD_PATTERN.match(alias):
+                    plugin.warnings.append(
+                        f'命令 "{spec.name}" 的别名 "{alias}" 非法，已忽略')
+                    continue
+                if alias in self.builtin.commands:
+                    plugin.warnings.append(
+                        f'命令 "{spec.name}" 的别名 "{alias}" 与已有命令冲突，已忽略')
+                    continue
                 self.builtin.commands[alias] = self.builtin.commands[spec.name]
+                self._command_owner[alias] = plugin.name
                 registered.append(alias)
 
         plugin.registered = registered
@@ -416,7 +559,9 @@ class PluginManager:
             try:
                 on_load(plugin.ctx)
             except Exception as e:
-                plugin.ctx.log(f'on_load 回调出错: {e}')
+                message = f'on_load 回调出错: {e.__class__.__name__}: {e}'
+                plugin.warnings.append(message)
+                plugin.ctx.log(message)
 
         if not quiet and plugin.ctx.logs:
             for line in plugin.ctx.logs:
@@ -439,6 +584,12 @@ class PluginManager:
         plugin.homepage = str(manifest.get('homepage') or '')
         plugin.requires = str(manifest.get('kshell') or manifest.get('requires') or '')
         plugin.manifest = manifest
+
+        tags = manifest.get('tags') or manifest.get('keywords') or []
+        if isinstance(tags, list):
+            plugin.tags = [str(t) for t in tags if str(t).strip()]
+        elif isinstance(tags, str):
+            plugin.tags = [t.strip() for t in tags.split(',') if t.strip()]
 
         settings_defaults = manifest.get('settings') or {}
         if not isinstance(settings_defaults, dict):
@@ -471,6 +622,7 @@ class PluginManager:
                     specs.append(self._command_from_dict(item))
                 else:
                     raise PluginError('commands 列表元素必须是字符串或对象')
+            self._check_duplicate_commands(specs)
             return specs
 
         if isinstance(raw, dict):
@@ -485,9 +637,18 @@ class PluginManager:
                     specs.append(self._command_from_dict(merged))
                 else:
                     raise PluginError(f'命令 "{cmd_name}" 的配置必须是对象')
+            self._check_duplicate_commands(specs)
             return specs
 
         raise PluginError('commands 必须是数组或对象')
+
+    @staticmethod
+    def _check_duplicate_commands(specs: List[PluginCommand]):
+        seen = set()
+        for spec in specs:
+            if spec.name in seen:
+                raise PluginError(f'commands 中命令名 "{spec.name}" 重复')
+            seen.add(spec.name)
 
     @staticmethod
     def _command_from_dict(item: dict) -> PluginCommand:
@@ -548,19 +709,68 @@ class PluginManager:
         module.__spec__ = None
         module.__package__ = ''
 
+        # v2.2：临时把插件目录加入 sys.path，使 plugin.py 可以 import 同目录辅助模块
+        plugin_dir_str = str(entry.parent)
+        path_added = False
+        if plugin_dir_str not in sys.path:
+            sys.path.insert(0, plugin_dir_str)
+            path_added = True
+
         sys.modules[module_name] = module
         try:
             exec(code, module.__dict__)
         except Exception:
             sys.modules.pop(module_name, None)
+            self._cleanup_partial_local_modules(plugin, entry.parent, module_name)
             raise
+        finally:
+            if path_added:
+                try:
+                    sys.path.remove(plugin_dir_str)
+                except ValueError:
+                    pass
+
+        # 记录本次从插件目录加载的辅助模块，卸载时一并清理
+        plugin.local_modules = self._find_local_modules(entry.parent, module_name)
         return module
+
+    @staticmethod
+    def _find_local_modules(plugin_dir: pathlib.Path, exclude: str = '') -> List[str]:
+        """找出 sys.modules 中来源于指定插件目录的辅助模块"""
+        try:
+            root = plugin_dir.resolve()
+        except OSError:
+            root = plugin_dir
+        found: List[str] = []
+        for name, mod in list(sys.modules.items()):
+            if name == exclude or mod is None:
+                continue
+            mod_file = getattr(mod, '__file__', None)
+            if not mod_file:
+                continue
+            try:
+                path = pathlib.Path(mod_file).resolve()
+            except OSError:
+                continue
+            if path == root or root in path.parents:
+                found.append(name)
+        return found
+
+    def _cleanup_partial_local_modules(self, plugin: Plugin, plugin_dir: pathlib.Path,
+                                       module_name: str):
+        for name in self._find_local_modules(plugin_dir, module_name):
+            sys.modules.pop(name, None)
 
     # ---------------------------------------------------------------- 注册
 
     def _register(self, plugin: Plugin, spec: PluginCommand, func: Callable):
-        """把插件函数包装后注册进 builtin.commands"""
-        self.builtin.commands[spec.name] = self._wrap(plugin, spec, func)
+        """把插件函数包装后注册进 builtin.commands（记录被覆盖的原始命令）"""
+        name = spec.name
+        existing = self.builtin.commands.get(name)
+        if existing is not None and name not in self._original_commands:
+            self._original_commands[name] = (self._command_owner.get(name, ''), existing)
+        self.builtin.commands[name] = self._wrap(plugin, spec, func)
+        self._command_owner[name] = plugin.name
 
     def register_single_command(self, plugin: Plugin, spec: PluginCommand, func: Callable) -> bool:
         """运行期注册单条命令"""
@@ -568,6 +778,34 @@ class PluginManager:
             return False
         self._register(plugin, spec, func)
         plugin.registered.append(spec.name)
+        return True
+
+    def unregister_single_command(self, plugin: Plugin, name: str) -> bool:
+        """注销运行期动态注册的命令（v2.2）"""
+        name = str(name)
+        if name not in plugin.registered:
+            return False
+        self._remove_owned_command(name, plugin.name)
+        try:
+            plugin.registered.remove(name)
+        except ValueError:
+            pass
+        return True
+
+    def _remove_owned_command(self, name: str, owner: str) -> bool:
+        """移除归属于 owner 的命令，并还原更早的命令（内置或其他插件）"""
+        if self._command_owner.get(name) != owner:
+            return False
+        self.builtin.commands.pop(name, None)
+        self._command_owner.pop(name, None)
+        original = self._original_commands.pop(name, None)
+        if original is not None:
+            prev_owner, prev_func = original
+            self.builtin.commands[name] = prev_func
+            if prev_owner:
+                self._command_owner[name] = prev_owner
+            else:
+                self._command_owner.pop(name, None)
         return True
 
     @staticmethod
@@ -605,9 +843,19 @@ class PluginManager:
             return result, ''
         return 0, str(result)
 
-    def _unregister(self, commands: List[str]):
+    def _unregister(self, commands: List[str], owner: str = ''):
         for name in commands:
-            self.builtin.commands.pop(name, None)
+            if owner:
+                self._remove_owned_command(name, owner)
+            else:
+                self.builtin.commands.pop(name, None)
+                self._command_owner.pop(name, None)
+                original = self._original_commands.pop(name, None)
+                if original is not None:
+                    prev_owner, prev_func = original
+                    self.builtin.commands[name] = prev_func
+                    if prev_owner:
+                        self._command_owner[name] = prev_owner
 
     # ---------------------------------------------------------------- 卸载
 
@@ -625,7 +873,7 @@ class PluginManager:
                 except Exception:
                     pass
 
-        self._unregister(plugin.registered)
+        self._unregister(plugin.registered, plugin.name)
         plugin.registered = []
 
         if plugin.module is not None:
@@ -633,9 +881,24 @@ class PluginManager:
                 if mod_name.startswith(f'kshell_plugin_{plugin.name}_'):
                     sys.modules.pop(mod_name, None)
 
+        # 清理插件目录加载的辅助模块，并移除可能残留的 sys.path 项
+        for mod_name in list(plugin.local_modules):
+            sys.modules.pop(mod_name, None)
+        plugin.local_modules = []
+        plugin_dir_str = str(plugin.path)
+        while plugin_dir_str in sys.path:
+            try:
+                sys.path.remove(plugin_dir_str)
+            except ValueError:
+                break
+
         plugin.module = None
         plugin.loaded = False
         plugin.load_error = ''
+        plugin.overrides = []
+        plugin.warnings = []
+        if plugin.ctx is not None:
+            plugin.ctx.logs.clear()
         return True
 
     def reload(self, name: Optional[str] = None) -> Dict[str, Any]:
@@ -800,7 +1063,9 @@ class PluginManager:
   · args    —— 位置参数列表
   · options —— 选项字典（-a 之类的布尔标志，或 --key=value）
   · ctx     —— 插件上下文，提供 fs / platform / settings / theme / config
+               以及 v2.2 新增的 process / env_get / env_set / which / run / warn / reset
   · 返回值   —— (退出码, 输出字符串)，也可直接返回字符串
+  · 同目录下的辅助 .py 模块可以直接 import，重载/卸载时会自动清理
 """
 
 
@@ -816,6 +1081,8 @@ def {fn}(args, options, ctx):
     if verbose:
         lines.append(f'插件目录: {{ctx.dir}}')
         lines.append(f'插件版本: {{ctx.version}}')
+        lines.append(f'当前目录: {{ctx.cwd}}')
+        lines.append(f'python 路径: {{ctx.which("python")}}')
 
     return 0, '\\n'.join(lines)
 
@@ -829,6 +1096,42 @@ def on_unload(ctx):
     """可选：插件卸载时调用"""
     pass
 '''
+
+    def diagnose(self) -> Dict[str, Any]:
+        """插件诊断：返回 {'ok': bool, 'issues': [(级别, 对象, 说明), ...]}（v2.2）"""
+        issues: List[Tuple[str, str, str]] = []
+
+        for directory in self.dirs:
+            try:
+                if not directory.exists():
+                    issues.append(('dir', str(directory), '搜索目录不存在（将跳过）'))
+                elif not directory.is_dir():
+                    issues.append(('dir', str(directory), '不是目录（将跳过）'))
+            except OSError as e:
+                issues.append(('dir', str(directory), f'无法访问: {e}'))
+
+        for plugin in self.list_plugins():
+            if plugin.load_error:
+                issues.append(('error', plugin.name, plugin.load_error))
+            for warning in plugin.warnings:
+                issues.append(('warning', plugin.name, warning))
+
+        # 跨插件命令名冲突（含别名）
+        owners: Dict[str, List[str]] = {}
+        for plugin in self.list_plugins():
+            if plugin.load_error:
+                continue
+            for spec in plugin.commands:
+                owners.setdefault(spec.name, []).append(plugin.name)
+                for alias in spec.aliases:
+                    owners.setdefault(alias, []).append(plugin.name)
+        for cmd, names in sorted(owners.items()):
+            unique = sorted(set(names))
+            if len(unique) > 1:
+                issues.append(('conflict', cmd,
+                               '多个插件声明同一命令/别名: ' + ', '.join(unique)))
+
+        return {'ok': not issues, 'issues': issues}
 
     # ---------------------------------------------------------------- 查询
 

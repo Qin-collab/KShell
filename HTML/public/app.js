@@ -11,9 +11,9 @@
   /* ---------------------------------------------------------------- 配置 */
 
   var FALLBACK = {
-    version: '2.0.0',
-    tag: 'v2.0.0',
-    publishedAt: '2026-10-02T08:42:06Z',
+    version: '2.2.0',
+    tag: 'v2.2.0',
+    publishedAt: '2026-12-18T12:00:00Z',
     releasesUrl: 'https://github.com/Qin-collab/KShell/releases',
     latestReleaseUrl: 'https://github.com/Qin-collab/KShell/releases/latest',
     repoUrl: 'https://github.com/Qin-collab/KShell',
@@ -314,7 +314,7 @@
   /* -------------------------------------------------------- 终端打字动画 */
 
   var DEMO = [
-    { type: 'dim', text: 'KShell v2.1 - 跨平台 Python 终端' },
+    { type: 'dim', text: 'KShell v2.2 - 跨平台 Python 终端' },
     { type: 'dim', text: 'Type help for commands, theme for themes.' },
     { type: 'cmd', text: 'git status' },
     { type: 'out', text: 'On branch main' },
@@ -323,6 +323,8 @@
     { type: 'out', text: '  hello     1.0.0  已加载  2  最小示例插件' },
     { type: 'out', text: '  pwgen     1.0.0  已加载  3  密码与 UUID 生成器' },
     { type: 'out', text: '  sysinfo   1.0.0  已加载  2  系统信息速查' },
+    { type: 'cmd', text: 'plugin doctor' },
+    { type: 'ok', text: '插件环境正常（3 个插件，0 个问题）' },
     { type: 'cmd', text: 'pwgen 2 16' },
     { type: 'ok', text: '  xK9#mQ4vLp2$RtWn' },
     { type: 'ok', text: '  7bF3@hYz1Ns8!cJd' },

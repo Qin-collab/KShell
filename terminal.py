@@ -69,7 +69,7 @@ class Terminal:
         self.builtin = BuiltinCommands(self.filesystem, self.platform, self.parser, self.settings, self.theme)
         self.builtin.set_process_manager(self.process_manager)
 
-        # ---- 插件系统 (v2.1) ----
+        # ---- 插件系统 (v2.2) ----
         self.plugin_manager = PluginManager(
             self.platform, self.filesystem, self.parser,
             self.settings, self.theme, self.builtin
@@ -93,6 +93,13 @@ class Terminal:
         if errors:
             for name, reason in errors:
                 safe_print(f"  [插件] {name} 加载失败: {reason}")
+            safe_print()
+
+        # 插件警告提示（覆盖命令、别名冲突、on_load 异常等）
+        warnings = self.plugin_summary.get('warnings') or []
+        if warnings:
+            for name, reason in warnings:
+                safe_print(f"  [插件] {name} 警告: {reason}")
             safe_print()
 
         # 显示欢迎消息

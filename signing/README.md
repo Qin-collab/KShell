@@ -67,7 +67,7 @@ Export-Certificate -Cert $cert -FilePath .\signing\kshell-codesign.cer -Type CER
 .\tools\sign-windows.ps1
 
 # 只签名指定文件
-.\tools\sign-windows.ps1 -Path .\dist\kshell_windows_x64_v2.1.exe
+.\tools\sign-windows.ps1 -Path .\dist\kshell_windows_x64_v2.2.exe
 
 # 自动化：密码从环境变量读取，不写进脚本
 $env:KSH_SIGN_PASSWORD = '你的密码'
@@ -83,14 +83,14 @@ CryptoAPI，功能等效，而 `signtool.exe` 需要安装 Windows SDK。网上�
 ## 验证
 
 ```powershell
-Get-AuthenticodeSignature .\dist\kshell_windows_x64_v2.1.exe | Format-List *
+Get-AuthenticodeSignature .\dist\kshell_windows_x64_v2.2.exe | Format-List *
 ```
 
 自签名证书下 `Status` 会是 `UnknownError`（提示"证书链在不受信任的根证书中终止"），
 这是**预期行为** —— 表示签名存在但根证书未被本机信任。可以查看：
 
 ```powershell
-$sig = Get-AuthenticodeSignature .\dist\kshell_windows_x64_v2.1.exe
+$sig = Get-AuthenticodeSignature .\dist\kshell_windows_x64_v2.2.exe
 $sig.SignerCertificate.Subject        # 签名者
 $sig.SignerCertificate.Thumbprint     # 证书指纹
 $sig.TimeStamperCertificate.Subject   # 时间戳颁发者

@@ -5,9 +5,9 @@
 | 文件 | 平台 | 说明 |
 |------|------|------|
 | `dist/kshell.exe` | Windows | 单文件可执行程序（已打包） |
-| `dist/kshell_1.0.0_amd64.deb` | Debian/Ubuntu | Linux 安装包（需在 Linux 上构建） |
-| `dist/kshell-1.0.0-linux-x86_64.tar.gz` | Linux 通用 | 免安装压缩包（需在 Linux 上构建） |
-| `dist/kshell-1.0.0-src.tar.gz` | 跨平台 | 源码包，无需编译直接运行 |
+| `dist/kshell_2.2.0_amd64.deb` | Debian/Ubuntu | Linux 安装包（需在 Linux 上构建） |
+| `dist/kshell-2.2.0-linux-x86_64.tar.gz` | Linux 通用 | 免安装压缩包（需在 Linux 上构建） |
+| `dist/kshell-2.2.0-src.tar.gz` | 跨平台 | 源码包，无需编译直接运行 |
 
 ## Windows 打包
 
@@ -49,20 +49,20 @@ bash packaging/build_linux.sh
 
 产物位于 `dist/`：
 - `kshell` - 原生 Linux 二进制
-- `kshell_1.0.0_amd64.deb` - Debian/Ubuntu 安装包
-- `kshell-1.0.0-linux-x86_64.tar.gz` - 通用压缩包
+- `kshell_2.2.0_amd64.deb` - Debian/Ubuntu 安装包
+- `kshell-2.2.0-linux-x86_64.tar.gz` - 通用压缩包
 
 ### 安装 .deb 包
 
 ```bash
-sudo dpkg -i kshell_1.0.0_amd64.deb
+sudo dpkg -i kshell_2.2.0_amd64.deb
 kshell                        # 启动
 ```
 
 ### 使用 .tar.gz
 
 ```bash
-tar -xzf kshell-1.0.0-linux-x86_64.tar.gz
+tar -xzf kshell-2.2.0-linux-x86_64.tar.gz
 ./kshell                      # 直接运行
 ```
 
@@ -73,7 +73,7 @@ tar -xzf kshell-1.0.0-linux-x86_64.tar.gz
 bash packaging/build_src.sh
 
 # 或指定版本号
-bash packaging/build_src.sh 2.0.0
+bash packaging/build_src.sh 2.2.0
 ```
 
 解压后直接运行：
@@ -111,8 +111,8 @@ dist/                   # 构建产物目录
 
 ## 版本号
 
-当前版本：`1.0.0`
+当前版本：`2.2.0`
 
 修改版本号：
-- `build_linux.sh` 中的 `VERSION="1.0.0"`
-- `build_src.sh` 通过参数传入：`bash packaging/build_src.sh 2.0.0`
+- `build_linux.sh` 中的 `VERSION="2.2.0"`
+- `build_src.sh` 通过参数传入：`bash packaging/build_src.sh 2.2.0`

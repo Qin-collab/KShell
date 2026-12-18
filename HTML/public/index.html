@@ -27,7 +27,7 @@
     <a class="brand" href="#top" aria-label="KShell 首页">
       <span class="brand-mark" aria-hidden="true">&gt;_</span>
       <span class="brand-name">KShell</span>
-      <span class="brand-version" id="brand-version" data-version>v2.0.0</span>
+      <span class="brand-version" id="brand-version" data-version>v2.2.0</span>
     </a>
 
     <button class="nav-toggle" id="nav-toggle" aria-label="展开导航" aria-expanded="false" aria-controls="site-nav">
@@ -64,7 +64,7 @@
       <div class="hero-copy">
         <p class="pill">
           <span class="pill-dot" aria-hidden="true"></span>
-          最新版本 <strong data-version>v2.0.0</strong>
+          最新版本 <strong data-version>v2.2.0</strong>
           <span class="pill-sep">·</span>
           <span data-license>Apache-2.0</span>
         </p>
@@ -138,20 +138,21 @@
     <div class="wrap">
       <header class="section-head">
         <h2>核心特性</h2>
-        <p>2.0 打通系统命令行边界，2.1 让你自己扩展它</p>
+        <p>2.0 打通系统命令边界，2.1 引入插件系统，2.2 让插件更强、PATH 更稳</p>
       </header>
 
       <div class="cards">
         <article class="card reveal">
           <div class="card-icon icon-green">⬡</div>
-          <h3>插件系统 <span class="tag-new">2.1 新增</span></h3>
+          <h3>插件系统 <span class="tag-new">2.2 增强</span></h3>
           <p>
             用 <strong>JSON 配置 + Python 实现</strong>扩展 KShell。
-            一个目录两个文件放进 <code>plugins/</code> 即被自动发现，
-            <strong>支持热重载</strong>与独立配置，无需修改本体。
+            放进 <code>plugins/</code> 即自动发现，支持<strong>热重载</strong>、
+            多文件辅助模块、独立配置与 <code>plugin doctor</code> 诊断，无需修改本体。
           </p>
           <pre class="mini-code"><code>plugin new myplugin
-plugin reload myplugin</code></pre>
+plugin reload myplugin
+plugin doctor</code></pre>
         </article>
 
         <article class="card reveal">
@@ -228,7 +229,7 @@ alias ll='ls -l'</code></pre>
     <div class="wrap">
       <header class="section-head">
         <h2>新增命令演示</h2>
-        <p>v2.0 带来 <code>path</code> 与 <code>calc</code> 两条新命令</p>
+        <p>v2.0 带来 <code>path</code> 与 <code>calc</code>，v2.2 增强插件系统与 PATH 解析</p>
       </header>
 
       <div class="demo-grid">
@@ -299,8 +300,8 @@ alias ll='ls -l'</code></pre>
           <p><code>clear</code><code>cls</code><code>history</code><code>alias</code><code>unalias</code><code>which</code><code>man</code><code>help</code><code>config</code><code>theme</code><code>path</code><code>calc</code><code>seq</code><code>yes</code><code>true</code><code>false</code><code>exit</code><code>quit</code></p>
         </div>
         <div class="cmd-group reveal">
-          <h3>插件系统 <span class="tag-new">2.1</span></h3>
-          <p><code>plugin list</code><code>plugin info</code><code>plugin enable</code><code>plugin disable</code><code>plugin reload</code><code>plugin config</code><code>plugin dirs</code><code>plugin new</code></p>
+          <h3>插件系统 <span class="tag-new">2.2</span></h3>
+          <p><code>plugin list</code><code>plugin info</code><code>plugin enable</code><code>plugin disable</code><code>plugin reload</code><code>plugin config</code><code>plugin reset</code><code>plugin doctor</code><code>plugin dirs</code><code>plugin new</code></p>
         </div>
       </div>
 
@@ -315,7 +316,8 @@ alias ll='ls -l'</code></pre>
         <strong>插件命令：</strong>
         插件注册的命令与内置命令同级，可直接调用。
         用 <code>plugin new &lt;名称&gt;</code> 生成骨架，
-        <code>plugin reload &lt;名称&gt;</code> 热重载 ——
+        <code>plugin reload &lt;名称&gt;</code> 热重载，
+        <code>plugin doctor</code> 诊断问题 ——
         详见 <a href="/community">开发者社区</a>。
       </div>
     </div>
@@ -381,9 +383,9 @@ alias ll='ls -l'</code></pre>
           <h3>方式一：下载可执行文件（推荐）</h3>
           <p>从 Releases 下载 <code>kshell_windows_x64_*.exe</code>，双击即可运行，无需安装 Python。</p>
           <div class="code-wrap">
-            <pre class="code-block"><code>kshell_windows_x64_v2.0.exe            :: 交互模式
-kshell_windows_x64_v2.0.exe script.ksh :: 脚本模式</code></pre>
-            <button class="copy-btn" data-copy="kshell_windows_x64_v2.0.exe">复制</button>
+            <pre class="code-block"><code>kshell_windows_x64_v2.2.exe            :: 交互模式
+kshell_windows_x64_v2.2.exe script.ksh :: 脚本模式</code></pre>
+            <button class="copy-btn" data-copy="kshell_windows_x64_v2.2.exe">复制</button>
           </div>
 
           <h3>方式二：源码运行</h3>
@@ -444,10 +446,14 @@ python3 kshell.py">复制</button>
           <div class="code-wrap">
             <pre class="code-block"><code>python test.py             # 核心测试
 python test_extra.py       # 扩展命令测试
-python test_v2_syscmd.py   # v2.0 系统命令测试</code></pre>
+python test_v2_syscmd.py   # v2.0 系统命令测试
+python test_v22_path.py    # v2.2 PATH 修复测试
+python test_v22_plugins.py # v2.2 插件增强测试</code></pre>
             <button class="copy-btn" data-copy="python test.py
 python test_extra.py
-python test_v2_syscmd.py">复制</button>
+python test_v2_syscmd.py
+python test_v22_path.py
+python test_v22_plugins.py">复制</button>
           </div>
 
           <h3>构建可执行文件</h3>
@@ -487,7 +493,7 @@ python -m PyInstaller kshell.spec --noconfirm --clean">复制</button>
         <a href="https://github.com/Qin-collab/KShell/blob/main/README.md" target="_blank" rel="noopener">使用说明</a>
         <a href="https://github.com/Qin-collab/KShell/blob/main/QUICKSTART.md" target="_blank" rel="noopener">快速上手</a>
         <a href="https://github.com/Qin-collab/KShell/blob/main/STRUCTURE.md" target="_blank" rel="noopener">项目结构</a>
-        <a href="https://github.com/Qin-collab/KShell/blob/main/RELEASE_2.0.0.md" target="_blank" rel="noopener">2.0.0 版本文档</a>
+        <a href="https://github.com/Qin-collab/KShell/blob/main/RELEASE_2.2.0.md" target="_blank" rel="noopener">2.2.0 版本文档</a>
       </div>
       <div>
         <h4>本页</h4>
